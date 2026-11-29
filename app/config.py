@@ -49,6 +49,8 @@ class Settings(BaseSettings):
 
     # --- App ---
     app_name: str = "costume-Chat"
+    api_key: str | None = None
+    rate_limit_per_minute: int = Field(default=60, ge=0)
 
     @property
     def blocked_topic_list(self) -> list[str]:
