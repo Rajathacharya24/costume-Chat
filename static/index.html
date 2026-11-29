@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>costume-Chat</title>
+  <style>
+    :root {
+      --bg: #1b1720;
+      --panel: #272231;
+      --panel-2: #322b3f;
+      --text: #f4eef7;
+      --muted: #b9aec7;
+      --accent: #d98cb3;
+      --accent-2: #8f7bd8;
+      --user: #8f7bd8;
+      --bot: #322b3f;
+      --danger: #ff6b81;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      background: radial-gradient(circle at 20% 0%, #332b45 0%, var(--bg) 55%);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+    .app {
+      width: min(880px, 100%);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px;
+      gap: 12px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center; font-size: 20px;
+    }
+    h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
+    .sub { color: var(--muted); font-size: 12px; }
+    button {
+      font: inherit; cursor: pointer; border: 0; border-radius: 10px;
+      padding: 9px 14px; color: var(--text); background: var(--panel-2);
+      transition: filter .15s ease, transform .05s ease;
+    }
+    button:hover { filter: brightness(1.15); }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .chat {
+      flex: 1; overflow-y: auto; display: flex; flex-direction: column;
+      gap: 12px; padding: 6px 2px;
+    }
+    .msg { display: flex; gap: 10px; max-width: 92%; animation: rise .18s ease; }
+    .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+    .avatar {
+      flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%;
+      display: grid; place-items: center; font-size: 15px; background: var(--panel-2);
+    }
+    .msg.user .avatar { background: var(--user); }
+    .bubble {
+      padding: 11px 14px; border-radius: 14px; line-height: 1.5;
+      white-space: pre-wrap; word-wrap: break-word; background: var(--bot);
+      border-top-left-radius: 4px;
+    }
+    .msg.user .bubble { background: var(--user); border-top-left-radius: 14px; border-top-right-radius: 4px; }
+    .bubble.typing::after { content: "▍"; animation: blink 1s steps(1) infinite; color: var(--accent); }
+    .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .chip {
+      font-size: 11px; color: var(--muted); border: 1px solid #4a4158;
+      border-radius: 999px; padding: 2px 9px; background: #2c2638;
+    }
+    .error { color: var(--danger); font-size: 13px; }
+    form {
+      display: flex; gap: 10px; padding: 10px; background: var(--panel);
+      border-radius: 16px; border: 1px solid #3b3348;
+    }
+    textarea {
+      flex: 1; resize: none; border: 0; outline: none; background: transparent;
+      color: var(--text); font: inherit; padding: 8px; max-height: 140px;
+    }
+    textarea::placeholder { color: var(--muted); }
+    .send { background: linear-gradient(135deg, var(--accent), var(--accent-2)); font-weight: 600; }
+    .status { font-size: 11px; color: var(--muted); text-align: center; min-height: 14px; }
+    @keyframes blink { 50% { opacity: 0; } }
+    @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <div class="logo">🎭</div>
+        <div>
+          <h1>costume-Chat</h1>
+          <div class="sub">Costume &amp; fashion expert</div>
+        </div>
+      </div>
+      <button id="reset" title="Start a new conversation">New chat</button>
+    </header>
+
+    <div id="chat" class="chat" aria-live="polite"></div>
+    <div id="status" class="status"></div>
+
+    <form id="form">
+      <textarea id="input" rows="1" placeholder="Ask about costumes, eras, fabrics, styling…" autofocus></textarea>
+      <button id="send" class="send" type="submit">Send</button>
+    </form>
+  </div>
+
+  <script>
+    const chatEl = document.getElementById("chat");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const resetBtn = document.getElementById("reset");
+    const statusEl = document.getElementById("status");
+
+    const SESSION_KEY = "costume-chat-session";
+    let sessionId = localStorage.getItem(SESSION_KEY);
+    if (!sessionId) {
+      sessionId = "s-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      localStorage.setItem(SESSION_KEY, sessionId);
+    }
+    let busy = false;
+
+    function addMessage(role, text) {
+      const wrap = document.createElement("div");
+      wrap.className = "msg " + role;
+      const avatar = document.createElement("div");
+      avatar.className = "avatar";
+      avatar.textContent = role === "user" ? "🙋" : "🎭";
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.textContent = text;
+      wrap.append(avatar, bubble);
+      chatEl.appendChild(wrap);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return bubble;
+    }
+
+    function addSources(bubble, sources) {
+      if (!sources || !sources.length) return;
+      const row = document.createElement("div");
+      row.className = "sources";
+      for (const source of sources) {
+        const chip = document.createElement("span");
+        chip.className = "chip";
+        chip.textContent = "📄 " + source;
+        row.appendChild(chip);
+      }
+      bubble.appendChild(row);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function setBusy(value) {
+      busy = value;
+      sendBtn.disabled = value;
+      input.disabled = value;
+      if (!value) input.focus();
+    }
+
+    function autosize() {
+      input.style.height = "auto";
+      input.style.height = Math.min(input.scrollHeight, 140) + "px";
+    }
+
+    function parseSSE(buffer) {
+      const events = [];
+      const blocks = buffer.split("\n\n");
+      const rest = blocks.pop();
+      for (const block of blocks) {
+        let event = "message";
+        const dataLines = [];
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) event = line.slice(6).trim();
+          else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+        }
+        if (!dataLines.length) continue;
+        try {
+          events.push({ event, data: JSON.parse(dataLines.join("\n")) });
+        } catch (_) { /* ignore malformed frame */ }
+      }
+      return { events, rest };
+    }
+
+    async function sendMessage(text) {
+      addMessage("user", text);
+      const bubble = addMessage("assistant", "");
+      bubble.classList.add("typing");
+      setBusy(true);
+      statusEl.textContent = "";
+
+      try {
+        const response = await fetch("/chat/stream", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: text, session_id: sessionId }),
+        });
+        if (!response.ok || !response.body) {
+          throw new Error("Server returned " + response.status);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let answer = "";
+        let finished = false;
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parsed = parseSSE(buffer);
+          buffer = parsed.rest;
+
+          for (const frame of parsed.events) {
+            if (frame.event === "token") {
+              answer += frame.data.text || "";
+              bubble.textContent = answer;
+              bubble.classList.add("typing");
+            } else if (frame.event === "sources") {
+              addSources(bubble, frame.data.sources);
+            } else if (frame.event === "done") {
+              answer = frame.data.reply || answer;
+              bubble.textContent = answer;
+              bubble.classList.remove("typing");
+              addSources(bubble, frame.data.sources);
+              finished = true;
+            } else if (frame.event === "error") {
+              throw new Error(frame.data.error || "Unknown error");
+            }
+            chatEl.scrollTop = chatEl.scrollHeight;
+          }
+        }
+
+        if (!finished) {
+          bubble.classList.remove("typing");
+          if (!answer) bubble.textContent = "(no response)";
+        }
+      } catch (error) {
+        bubble.classList.remove("typing");
+        bubble.innerHTML = "";
+        const err = document.createElement("span");
+        err.className = "error";
+        err.textContent = "Error: " + error.message;
+        bubble.appendChild(err);
+      } finally {
+        setBusy(false);
+        autosize();
+      }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text || busy) return;
+      input.value = "";
+      autosize();
+      sendMessage(text);
+    });
+
+    input.addEventListener("input", autosize);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+
+    resetBtn.addEventListener("click", async () => {
+      if (busy) return;
+      try {
+        await fetch("/reset", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId }),
+        });
+      } catch (_) { /* best effort */ }
+      chatEl.innerHTML = "";
+      statusEl.textContent = "New conversation started.";
+      addMessage("assistant", "Hi! I'm your costume and fashion expert. Ask me about eras, silhouettes, fabrics, accessories or styling ideas.");
+    });
+
+    addMessage("assistant", "Hi! I'm your costume and fashion expert. Ask me about eras, silhouettes, fabrics, accessories or styling ideas.");
+  </script>
+</body>
+</html>
