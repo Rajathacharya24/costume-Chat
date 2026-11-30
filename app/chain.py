@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator, Literal
@@ -55,6 +56,14 @@ class ChatbotService:
         self._llm = None
         self._retriever = None
         self._retriever_loaded = False
+        self._blocked_pattern = self._compile_blocked_pattern()
+
+    def _compile_blocked_pattern(self) -> re.Pattern[str] | None:
+        topics = [topic for topic in self.settings.blocked_topic_list if topic]
+        if not topics:
+            return None
+        alternatives = "|".join(re.escape(topic) for topic in topics)
+        return re.compile(rf"(?<!\w)(?:{alternatives})(?!\w)", re.IGNORECASE)
 
     # ------------------------------------------------------------------
     # Lazy providers
@@ -115,13 +124,20 @@ class ChatbotService:
     # Guardrails
     # ------------------------------------------------------------------
     def _off_topic_refusal(self, message: str) -> str | None:
-        if not self.settings.enforce_domain:
+        if not self.settings.enforce_domain or self._blocked_pattern is None:
             return None
-        lowered = message.lower()
-        for topic in self.settings.blocked_topic_list:
-            if topic and topic in lowered:
-                return REFUSAL_MESSAGE
+        if self._blocked_pattern.search(message):
+            return REFUSAL_MESSAGE
         return None
+
+    def _ensure_citations(self, reply: str, sources: list[str]) -> str:
+        if not self.settings.cite_sources or not sources:
+            return reply
+        cited = any(f"[{source}]" in reply for source in sources)
+        if cited:
+            return reply
+        citations = ", ".join(f"[{source}]" for source in sources)
+        return f"{reply.rstrip()}\n\nSources: {citations}"
 
     # ------------------------------------------------------------------
     # Retrieval + prompt
@@ -194,11 +210,27 @@ class ChatbotService:
             lines.append(f"Available sources: {', '.join(sources)}.")
         return "\n".join(lines)
 
+    def _history_within_budget(self, session_id: str) -> list[dict[str, str]]:
+        history = self.memory.history(session_id)
+        budget = self.settings.max_history_chars
+        if not budget:
+            return history
+        trimmed: list[dict[str, str]] = []
+        used = 0
+        for entry in reversed(history):
+            size = len(entry.get("content", ""))
+            if trimmed and used + size > budget:
+                break
+            trimmed.append(entry)
+            used += size
+        trimmed.reverse()
+        return trimmed
+
     def _build_messages(self, message: str, session_id: str, context: str, sources: list[str]):
         from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
         messages = [SystemMessage(content=self._system_prompt(context, sources))]
-        for entry in self.memory.history(session_id):
+        for entry in self._history_within_budget(session_id):
             role = entry.get("role")
             content = entry.get("content", "")
             if role == "user":
@@ -240,6 +272,7 @@ class ChatbotService:
         llm = self._ensure_llm()
         response = llm.invoke(messages)
         reply = self._chunk_text(response).strip() or "I'm sorry, I couldn't generate a reply."
+        reply = self._ensure_citations(reply, sources)
 
         self.memory.add(session_id, "user", message)
         self.memory.add(session_id, "assistant", reply)
@@ -283,6 +316,7 @@ class ChatbotService:
         reply = "".join(parts).strip()
         if not reply:
             reply = "I'm sorry, I couldn't generate a reply."
+        reply = self._ensure_citations(reply, sources)
         self.memory.add(session_id, "user", message)
         self.memory.add(session_id, "assistant", reply)
         yield StreamEvent(type="done", reply=reply, sources=sources)

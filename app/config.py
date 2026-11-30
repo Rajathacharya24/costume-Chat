@@ -35,9 +35,11 @@ class Settings(BaseSettings):
 
     # --- Conversation ---
     max_history_messages: int = Field(default=20, ge=0, le=200)
+    max_history_chars: int = Field(default=12000, ge=0)
 
     # --- Domain guardrails ---
     enforce_domain: bool = True
+    cite_sources: bool = True
     domain_scope: str = (
         "costumes, fashion, styling, historical dress, textiles, fabrics, "
         "accessories, costume history and theatrical or cosplay design"
@@ -51,10 +53,17 @@ class Settings(BaseSettings):
     app_name: str = "costume-Chat"
     api_key: str | None = None
     rate_limit_per_minute: int = Field(default=60, ge=0)
+    cors_origins: str = "*"
+    log_level: str = "INFO"
 
     @property
     def blocked_topic_list(self) -> list[str]:
         return [item.strip().lower() for item in self.blocked_topics.split(",") if item.strip()]
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        values = [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+        return values or ["*"]
 
     @property
     def history_limit(self) -> int:

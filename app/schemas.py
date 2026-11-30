@@ -28,6 +28,9 @@ class ResetResponse(BaseModel):
 class HealthResponse(BaseModel):
     status: str
     app: str
+    version: str
     model: str
     rag_ready: bool
     enforce_domain: bool
+    auth_required: bool
+    rate_limit_per_minute: int

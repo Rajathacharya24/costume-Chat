@@ -15,6 +15,35 @@ from .config import Settings, get_settings
 logger = logging.getLogger(__name__)
 
 SUPPORTED_SUFFIXES = {".txt", ".md", ".markdown"}
+PDF_SUFFIXES = {".pdf"}
+
+
+def _load_pdf(path: Path):
+    from langchain_core.documents import Document
+
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        logger.warning("Skipping %s: install pypdf to index PDFs.", path)
+        return []
+
+    documents = []
+    reader = PdfReader(str(path))
+    for page_number, page in enumerate(reader.pages, start=1):
+        text = (page.extract_text() or "").strip()
+        if not text:
+            continue
+        documents.append(
+            Document(
+                page_content=text,
+                metadata={
+                    "source": str(path),
+                    "title": path.stem,
+                    "page": page_number,
+                },
+            )
+        )
+    return documents
 
 
 def load_documents(data_dir: str | Path):
@@ -28,7 +57,13 @@ def load_documents(data_dir: str | Path):
 
     documents = []
     for path in sorted(root.rglob("*")):
-        if not path.is_file() or path.suffix.lower() not in SUPPORTED_SUFFIXES:
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        if suffix in PDF_SUFFIXES:
+            documents.extend(_load_pdf(path))
+            continue
+        if suffix not in SUPPORTED_SUFFIXES:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore").strip()
         if not text:
