@@ -93,6 +93,16 @@ All settings live in `app/config.py` and are read from the environment
 | `PERSIST_DIR`     | `./chroma_db`              | Chroma storage directory      |
 | `COLLECTION`      | `costume_knowledge`        | Chroma collection name        |
 | `DATA_DIR`        | `./data`                   | Source documents for ingest   |
+| `API_KEY`         | —                          | Enables API-key auth when set |
+| `RATE_LIMIT_PER_MINUTE` | `60`                 | Per-client request limit      |
+
+### Authentication
+
+If `API_KEY` is set, protected routes (`/chat`, `/chat/stream`, `/reset`,
+`/metrics`) require an `X-API-Key` header (or `Authorization: Bearer …`).
+The web UI detects this via `/health` and shows a login form; the key is
+kept in `sessionStorage` and cleared on logout or when the server rejects it.
+Leave `API_KEY` unset to run the UI without a login.
 
 ## Roadmap
 
