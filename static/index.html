@@ -92,6 +92,31 @@
     textarea::placeholder { color: var(--muted); }
     .send { background: linear-gradient(135deg, var(--accent), var(--accent-2)); font-weight: 600; }
     .status { font-size: 11px; color: var(--muted); text-align: center; min-height: 14px; }
+    .actions { display: flex; gap: 8px; }
+    button.ghost { background: transparent; border: 1px solid #4a4158; }
+    [hidden] { display: none !important; }
+    .login {
+      position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
+      padding: 20px; background: radial-gradient(circle at 20% 0%, #332b45 0%, var(--bg) 55%);
+    }
+    .login-card {
+      width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px;
+      padding: 28px; background: var(--panel); border: 1px solid #3b3348;
+      border-radius: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, .45);
+    }
+    .login-logo {
+      width: 48px; height: 48px; border-radius: 14px; font-size: 24px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid; place-items: center;
+    }
+    .login-card h2 { margin: 0; font-size: 20px; }
+    .login-card input {
+      width: 100%; padding: 11px 13px; border-radius: 10px; font: inherit;
+      color: var(--text); background: var(--panel-2); border: 1px solid #4a4158;
+      outline: none;
+    }
+    .login-card input:focus { border-color: var(--accent-2); }
+    .login-card .error { min-height: 16px; }
     @keyframes blink { 50% { opacity: 0; } }
     @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   </style>
@@ -106,7 +131,10 @@
           <div class="sub">Costume &amp; fashion expert</div>
         </div>
       </div>
-      <button id="reset" title="Start a new conversation">New chat</button>
+      <div class="actions">
+        <button id="logout" class="ghost" title="Log out" hidden>Log out</button>
+        <button id="reset" title="Start a new conversation">New chat</button>
+      </div>
     </header>
 
     <div id="chat" class="chat" aria-live="polite"></div>
