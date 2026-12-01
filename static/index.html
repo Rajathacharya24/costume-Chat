@@ -146,6 +146,18 @@
     </form>
   </div>
 
+  <div id="login" class="login" hidden>
+    <form id="login-form" class="login-card">
+      <div class="login-logo">🎭</div>
+      <h2>Welcome to costume-Chat</h2>
+      <p class="sub">Enter your API key to start chatting.</p>
+      <input id="api-key" type="password" autocomplete="current-password"
+             placeholder="API key" aria-label="API key" />
+      <div id="login-error" class="error" role="alert"></div>
+      <button id="login-btn" class="send" type="submit">Continue</button>
+    </form>
+  </div>
+
   <script>
     const chatEl = document.getElementById("chat");
     const form = document.getElementById("form");
@@ -153,14 +165,57 @@
     const sendBtn = document.getElementById("send");
     const resetBtn = document.getElementById("reset");
     const statusEl = document.getElementById("status");
+    const logoutBtn = document.getElementById("logout");
+    const loginEl = document.getElementById("login");
+    const loginForm = document.getElementById("login-form");
+    const loginBtn = document.getElementById("login-btn");
+    const apiKeyInput = document.getElementById("api-key");
+    const loginError = document.getElementById("login-error");
 
     const SESSION_KEY = "costume-chat-session";
+    const API_KEY_STORE = "costume-chat-api-key";
+    const WELCOME = "Hi! I'm your costume and fashion expert. Ask me about eras, silhouettes, fabrics, accessories or styling ideas.";
+
     let sessionId = localStorage.getItem(SESSION_KEY);
     if (!sessionId) {
       sessionId = "s-" + Math.random().toString(36).slice(2) + Date.now().toString(36);
       localStorage.setItem(SESSION_KEY, sessionId);
     }
+    let apiKey = sessionStorage.getItem(API_KEY_STORE) || "";
+    let authRequired = false;
     let busy = false;
+
+    function authHeaders(extra) {
+      const headers = Object.assign({}, extra);
+      if (apiKey) headers["X-API-Key"] = apiKey;
+      return headers;
+    }
+
+    function clearKey() {
+      apiKey = "";
+      sessionStorage.removeItem(API_KEY_STORE);
+      logoutBtn.hidden = true;
+    }
+
+    function showLogin(message) {
+      loginEl.hidden = false;
+      loginError.textContent = message || "";
+      apiKeyInput.value = "";
+      setBusy(false);
+      apiKeyInput.focus();
+    }
+
+    function hideLogin() {
+      loginEl.hidden = true;
+      loginError.textContent = "";
+    }
+
+    async function validateKey(key) {
+      const response = await fetch("/metrics", {
+        headers: { "X-API-Key": key },
+      });
+      return response.ok;
+    }
 
     function addMessage(role, text) {
       const wrap = document.createElement("div");
@@ -232,9 +287,15 @@
       try {
         const response = await fetch("/chat/stream", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ message: text, session_id: sessionId }),
         });
+        if (response.status === 401) {
+          clearKey();
+          bubble.remove();
+          showLogin("Your API key is invalid or expired. Please log in again.");
+          return;
+        }
         if (!response.ok || !response.body) {
           throw new Error("Server returned " + response.status);
         }
@@ -309,18 +370,85 @@
     resetBtn.addEventListener("click", async () => {
       if (busy) return;
       try {
-        await fetch("/reset", {
+        const response = await fetch("/reset", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: authHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify({ session_id: sessionId }),
         });
+        if (response.status === 401) {
+          clearKey();
+          showLogin("Your API key is invalid or expired. Please log in again.");
+          return;
+        }
       } catch (_) { /* best effort */ }
       chatEl.innerHTML = "";
       statusEl.textContent = "New conversation started.";
-      addMessage("assistant", "Hi! I'm your costume and fashion expert. Ask me about eras, silhouettes, fabrics, accessories or styling ideas.");
+      addMessage("assistant", WELCOME);
     });
 
-    addMessage("assistant", "Hi! I'm your costume and fashion expert. Ask me about eras, silhouettes, fabrics, accessories or styling ideas.");
+    logoutBtn.addEventListener("click", () => {
+      clearKey();
+      chatEl.innerHTML = "";
+      statusEl.textContent = "";
+      showLogin("You have been logged out.");
+    });
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const key = apiKeyInput.value.trim();
+      if (!key) {
+        loginError.textContent = "Please enter your API key.";
+        return;
+      }
+      loginBtn.disabled = true;
+      loginError.textContent = "";
+      try {
+        if (!(await validateKey(key))) {
+          loginError.textContent = "That key was rejected. Please try again.";
+          return;
+        }
+        apiKey = key;
+        sessionStorage.setItem(API_KEY_STORE, key);
+        logoutBtn.hidden = false;
+        hideLogin();
+        input.focus();
+      } catch (error) {
+        loginError.textContent = "Could not reach the server. " + error.message;
+      } finally {
+        loginBtn.disabled = false;
+      }
+    });
+
+    async function init() {
+      addMessage("assistant", WELCOME);
+      try {
+        const response = await fetch("/health");
+        if (response.ok) {
+          const health = await response.json();
+          authRequired = !!health.auth_required;
+        }
+      } catch (_) { /* offline: let chat surface the error */ }
+
+      if (!authRequired) {
+        hideLogin();
+        logoutBtn.hidden = true;
+        return;
+      }
+
+      if (apiKey) {
+        try {
+          if (await validateKey(apiKey)) {
+            logoutBtn.hidden = false;
+            hideLogin();
+            return;
+          }
+        } catch (_) { /* fall through to login */ }
+      }
+      clearKey();
+      showLogin();
+    }
+
+    init();
   </script>
 </body>
 </html>
